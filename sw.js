@@ -1,6 +1,6 @@
 /* Service worker — cache-first app shell so the timetable opens offline
    after the first visit. Bump CACHE_VERSION whenever any shell file changes. */
-const CACHE_VERSION = 'tt-v2';
+const CACHE_VERSION = 'tt-v5';
 const ASSETS = [
   '.',
   'index.html',
