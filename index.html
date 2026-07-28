@@ -95,7 +95,7 @@
   .mbtn:active{transform:scale(.97);}
   .mbtn[data-k="present"].on{background:var(--accent); border-color:var(--accent); color:var(--accent-ink);}
   .mbtn[data-k="absent"].on{background:#3A1614; border-color:var(--red); color:#FFB0AB;}
-  .mbtn[data-k="cancelled"].on{background:var(--neutral-900); border-color:var(--neutral-800); color:var(--muted);}
+  .mbtn[data-k="cancelled"].on{background:var(--neutral-800); border-color:var(--dim); color:var(--text); box-shadow:0 0 0 2px color-mix(in srgb,var(--dim) 45%, transparent);}
   .mark-none{font-size:13px; color:var(--dim); padding:4px 0;}
 
   /* ---- attendance summary ---- */
@@ -787,14 +787,13 @@ function renderMark(st){
   markTarget=null;
   const q=$('markQ'), btns=$('markBtns'), none=$('markNone'), who=$('markWho');
   if(st.dayKey){
-    // current class, else most-recent class earlier today
-    let target=st.current;
-    if(!target){
-      const past=SCHEDULE[st.dayKey].filter(s=>s.type==='class' && s.startMin<=st.nm);
-      target=past.length? past[past.length-1] : null;
-    }
-    if(!target && st.state==='before') target=SCHEDULE[st.dayKey].find(s=>s.type==='class');
-    if(target){
+    const classes=SCHEDULE[st.dayKey].filter(s=>s.type==='class');
+    // classes still needing input today (skip explicit marks AND leave-implied)
+    const unmarked=classes.filter(s=>effState(s.id, now())===null);
+    if(unmarked.length){
+      // earliest unmarked that has already started; else the next upcoming one
+      const started=unmarked.filter(s=>s.startMin<=st.nm);
+      const target=started.length? started[0] : unmarked[0];
       markTarget={ sessionId:target.id, date:now(), code:target.code };
       const s=SUBJECTS[target.code];
       who.textContent=target.code+' · '+s.short+' ('+clock(target.startMin)+')';
@@ -805,14 +804,24 @@ function renderMark(st){
       [...btns.children].forEach(b=>b.classList.toggle('on', b.dataset.k===cur));
       return;
     }
+    none.textContent = classes.length? 'All today’s classes marked ✓' : 'No class to mark right now.';
+  } else {
+    none.textContent='No class to mark right now.';
   }
   q.style.display='none'; btns.style.display='none'; none.style.display='block'; $('markMeta').style.display='none';
 }
+let markAdvanceT=null;
 $('markBtns').addEventListener('click',e=>{
   const b=e.target.closest('.mbtn'); if(!b||!markTarget) return;
   setMark(markTarget.sessionId, markTarget.date, b.dataset.k);
+  const cur=markStateFor(markTarget.sessionId, markTarget.date);
+  // immediate visual feedback on the pressed button
+  [...$('markBtns').children].forEach(x=>x.classList.toggle('on', x.dataset.k===cur));
   toast(b.dataset.k==='present'?'Marked present ✓':b.dataset.k==='absent'?'Marked absent':'Marked cancelled');
-  renderNow();
+  renderAttendance();
+  // hold the highlight briefly, then advance to the next class
+  clearTimeout(markAdvanceT);
+  markAdvanceT=setTimeout(()=>{ if($('view-now').classList.contains('active')) renderNow(); }, 550);
 });
 
 /* ---- attendance summary ---- */
