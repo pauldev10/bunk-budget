@@ -107,7 +107,27 @@
   .att-head .txt .big{font-size:15px; font-weight:600;}
   .att-head .txt .sub{font-size:12px; color:var(--dim);}
   .subj-list{margin-top:6px;}
+  .subj-list.collapsed .subj:not(.focus){display:none;}
   .subj{display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--divider);}
+  .subj.focus{background:color-mix(in srgb,var(--accent) 6%, transparent); border-radius:10px; padding:9px 10px; margin:2px 0; border-top:0;}
+  .subj-list.collapsed .subj.focus{border-radius:10px;}
+  .nextpill{font-size:9.5px; font-weight:700; letter-spacing:.05em; color:var(--accent-ink); background:var(--accent); border-radius:5px; padding:1px 6px; margin-left:6px; vertical-align:middle;}
+  .subj-toggle{width:100%; margin-top:8px; padding:9px; border-radius:10px; border:1px solid var(--divider); background:var(--surface-2); color:var(--muted); font-size:12.5px; font-weight:600;}
+  .subj-toggle:active{background:var(--surface-3);}
+  .subj .chev{color:var(--dim); font-size:16px; flex:none; margin-left:-2px;}
+  .subj:active{background:var(--surface-2); border-radius:10px;}
+  /* subject detail sheet */
+  .sj-stat{display:flex; align-items:center; gap:16px; margin-top:14px;}
+  .sj-nums{display:flex; gap:16px; font-size:12.5px; color:var(--muted);}
+  .sj-nums b{display:block; font-size:20px; font-weight:700; color:var(--text); font-variant-numeric:tabular-nums;}
+  .sj-nums b.ok{color:var(--green);} .sj-nums b.bad{color:var(--red-dim);}
+  #sjPct.ok{color:var(--green);} #sjPct.bad{color:var(--red-dim);}
+  .sj-budget{margin-top:14px; font-size:13px; color:var(--muted); background:var(--surface-2); border:1px solid var(--divider); border-radius:12px; padding:11px 13px; line-height:1.5;}
+  .sj-hrow{display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid var(--divider); font-size:13px;}
+  .sj-hrow .hdot{width:9px; height:9px; border-radius:50%; flex:none;}
+  .hdot.present{background:var(--green);} .hdot.absent{background:var(--red);} .hdot.cancelled{background:var(--dim);} .hdot.leave{background:var(--amber);}
+  .sj-hdate{flex:1; color:var(--text);}
+  .sj-hstat{color:var(--muted); text-transform:capitalize; font-size:12px;}
   .subj .tag{font-size:11px; font-weight:700; color:var(--accent-lt); background:var(--accent-900); border:1px solid var(--accent-800); border-radius:6px; padding:2px 7px; min-width:38px; text-align:center;}
   .subj .nm{font-size:13px; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .subj .pct{font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; min-width:44px; text-align:right;}
@@ -339,7 +359,8 @@
           <div class="sub" id="ovSub">Mark Present/Absent to start tracking</div>
         </div>
       </div>
-      <div class="subj-list" id="subjList"></div>
+      <div class="subj-list collapsed" id="subjList"></div>
+      <button class="subj-toggle" id="subjToggle">All subjects ▾</button>
     </div>
 
     <div class="card">
@@ -449,6 +470,27 @@
   </div>
 </div>
 
+<!-- SUBJECT DETAIL -->
+<div class="backdrop" id="subjBack">
+  <div class="sheet">
+    <div style="display:flex;align-items:flex-start">
+      <div style="min-width:0">
+        <div class="kicker" id="sjCode">—</div>
+        <h2 id="sjName" style="margin-top:3px">—</h2>
+      </div>
+      <button class="close-x" id="closeSubj">✕</button>
+    </div>
+    <div class="dt-meta" id="sjMeta"></div>
+    <div class="sj-stat">
+      <div class="ring" id="sjRing"><i id="sjPct">—</i></div>
+      <div class="sj-nums" id="sjNums"></div>
+    </div>
+    <div class="sj-budget" id="sjBudget"></div>
+    <div class="st-sec">History</div>
+    <div id="sjHistory"></div>
+  </div>
+</div>
+
 <!-- AWAY PERIODS -->
 <div class="backdrop" id="leaveBack">
   <div class="sheet">
@@ -484,7 +526,7 @@
     <div class="sub">How your attendance is shaping up.</div>
 
     <div class="stat-tiles">
-      <div class="stat-tile"><div class="st-lbl">Overall</div><div class="st-val" id="stOverall">—</div><div class="st-sub" id="stOverallSub">no data</div></div>
+      <div class="stat-tile"><div class="st-lbl">Lowest subject</div><div class="st-val" id="stOverall">—</div><div class="st-sub" id="stOverallSub">no data</div></div>
       <div class="stat-tile"><div class="st-lbl">Most missed</div><div class="st-val" id="stWorst">—</div><div class="st-sub" id="stWorstSub">subject</div></div>
       <div class="stat-tile"><div class="st-lbl">Top reason</div><div class="st-val" id="stReason">—</div><div class="st-sub" id="stReasonSub">tag</div></div>
     </div>
@@ -825,31 +867,51 @@ $('markBtns').addEventListener('click',e=>{
 });
 
 /* ---- attendance summary ---- */
+let subjExpanded=false;
+/* code of the class coming up next (current in-session, else next today, else next school day) */
+function upcomingSubjectCode(){
+  const st=status();
+  if(st.current) return st.current.code;
+  if(st.next) return st.next.code;
+  const d=nextSchoolDay(now()); if(d){ const c=SCHEDULE[dayKeyOf(d)].find(s=>s.type==='class'); if(c) return c.code; }
+  return SUBJECT_CODES[0]||null;
+}
 function renderAttendance(){
   $('thLbl').textContent=settings.threshold;
-  const t=tallies(); let tp=0,th=0; const rows=[];
-  SUBJECT_CODES.forEach(code=>{
-    const s=subjectStat(code,t); tp+=s.p; th+=s.held;
-    rows.push({code,s});
-  });
-  // ring
+  const t=tallies(); const rows=[];
+  SUBJECT_CODES.forEach(code=>{ rows.push({code, s:subjectStat(code,t)}); });
+  // put the upcoming subject first so it's the one shown when collapsed
+  const focusCode=upcomingSubjectCode();
+  rows.sort((a,b)=> (a.code===focusCode?-1:0) - (b.code===focusCode?-1:0));
+  // ring — target is PER SUBJECT, so the binding number is your LOWEST subject
   const ring=$('ovRing'), pctEl=$('ovPct');
-  if(th>0){
-    const pct=tp/th*100; const good=pct>=settings.threshold;
-    ring.style.setProperty('--p', pct.toFixed(1));
-    ring.style.setProperty('--ring-c', good?'var(--green)':'var(--red)');
-    pctEl.textContent=Math.round(pct)+'%';
-    $('ovBig').textContent=(good?'On track ':'Below target ')+'· '+tp+'/'+th+' attended';
-    $('ovSub').textContent=good?('Target '+settings.threshold+'% — keep it up'):('Need '+settings.threshold+'% — attend more');
-    $('ovBig').className='big '+(good?'ok':'bad');
+  const withData=rows.filter(r=>r.s.held>0);
+  if(withData.length){
+    const worst=withData.slice().sort((a,b)=>a.s.pct-b.s.pct)[0];
+    const below=withData.filter(r=>r.s.pct<settings.threshold);
+    const allGood=below.length===0;
+    ring.style.setProperty('--p', worst.s.pct.toFixed(1));
+    ring.style.setProperty('--ring-c', allGood?'var(--green)':'var(--red)');
+    pctEl.textContent=Math.round(worst.s.pct)+'%';
+    $('ovBig').className='big '+(allGood?'ok':'bad');
+    if(allGood){
+      $('ovBig').textContent='All subjects ≥ '+settings.threshold+'%';
+      $('ovSub').textContent='Lowest: '+SUBJECTS[worst.code].short+' at '+Math.round(worst.s.pct)+'%';
+    } else {
+      $('ovBig').textContent=below.length+' subject'+(below.length>1?'s':'')+' below '+settings.threshold+'%';
+      $('ovSub').textContent='Lowest: '+SUBJECTS[worst.code].short+' at '+Math.round(worst.s.pct)+'%';
+    }
   }else{
     ring.style.setProperty('--p',0); ring.style.setProperty('--ring-c','var(--surface-3)'); pctEl.textContent='—';
     $('ovBig').className='big'; $('ovBig').textContent='No classes marked yet'; $('ovSub').textContent='Mark Present/Absent to start tracking';
   }
   // per-subject
-  const list=$('subjList'); list.innerHTML='';
+  const list=$('subjList');
+  list.className='subj-list'+(subjExpanded?'':' collapsed');
+  list.innerHTML='';
   rows.forEach(({code,s})=>{
-    const row=document.createElement('div'); row.className='subj';
+    const isFocus = code===focusCode;
+    const row=document.createElement('div'); row.className='subj'+(isFocus?' focus':'');
     let pctTxt='—', pctCls='dim', missTxt='no data yet';
     if(s.held>0){
       const good=s.pct>=settings.threshold;
@@ -860,12 +922,66 @@ function renderAttendance(){
       missTxt = 'budget: miss '+Math.max(0,(s.total-Math.ceil(settings.threshold/100*s.total)));
     }
     row.innerHTML='<span class="tag">'+code+'</span>'+
-      '<span class="nm">'+SUBJECTS[code].short+'</span>'+
+      '<span class="nm">'+SUBJECTS[code].short+(isFocus?' <span class="nextpill">Next</span>':'')+'</span>'+
       '<span class="pct '+pctCls+'">'+pctTxt+'</span>'+
-      '<span class="miss">'+missTxt+'</span>';
+      '<span class="miss">'+missTxt+'</span>'+
+      '<span class="chev">›</span>';
+    row.style.cursor='pointer';
+    row.addEventListener('click',()=>openSubject(code));
     list.appendChild(row);
   });
+  $('subjToggle').textContent = subjExpanded? 'Show less ▴' : ('All subjects ('+rows.length+') ▾');
 }
+$('subjToggle').addEventListener('click',()=>{ subjExpanded=!subjExpanded; renderAttendance(); });
+
+/* ---- per-subject detail sheet (tap a subject row) ---- */
+function subjectHistory(code){
+  const out=[]; const counted=new Set();
+  for(const key in attendance){
+    const at=key.lastIndexOf('@'); const sid=key.slice(0,at); const iso=key.slice(at+1);
+    if(sid.split('-')[1]!==code) continue;
+    out.push({iso, status:attendance[key], src:'explicit'}); counted.add(key);
+  }
+  leaves.forEach(L=> eachDateInRange(L.start,L.end, dateObj=>{
+    const dk=dayKeyOf(dateObj); if(!dk) return;
+    SCHEDULE[dk].forEach(s=>{ if(s.type!=='class'||s.code!==code) return;
+      const k=keyFor(s.id,dateObj); if(attendance[k]||counted.has(k)) return;
+      out.push({iso:isoDate(dateObj), status:'absent', src:'leave'}); counted.add(k);
+    });
+  }));
+  return out.sort((a,b)=> a.iso<b.iso?1:-1);
+}
+function openSubject(code){
+  const s=subjectStat(code, tallies()); const sub=SUBJECTS[code];
+  $('sjCode').textContent=code+' · '+sub.short;
+  $('sjName').textContent=sub.name;
+  $('sjMeta').innerHTML=[sub.faculty!=='—'?('Prof · <b>'+sub.faculty+'</b>'):'', sub.room!=='—'?('Room · <b>'+sub.room+'</b>'):''].filter(Boolean).join('<br>');
+  const ring=$('sjRing'), pctEl=$('sjPct');
+  if(s.held>0){ const good=s.pct>=settings.threshold;
+    ring.style.setProperty('--p', s.pct.toFixed(1)); ring.style.setProperty('--ring-c', good?'var(--green)':'var(--red)');
+    pctEl.textContent=Math.round(s.pct)+'%'; pctEl.className=good?'ok':'bad';
+  } else { ring.style.setProperty('--p',0); ring.style.setProperty('--ring-c','var(--surface-3)'); pctEl.textContent='—'; pctEl.className=''; }
+  $('sjNums').innerHTML='<div><b class="ok">'+s.p+'</b> present</div><div><b class="bad">'+s.a+'</b> absent</div><div><b>'+s.held+'</b> held</div>';
+  let budget;
+  if(s.held>0){ budget = s.pct>=settings.threshold
+      ? ('On track — you can miss '+Math.max(0,s.canMissMore)+' more and stay ≥ '+settings.threshold+'%.')
+      : ('Below '+settings.threshold+'% — attend the next '+s.recover+' to recover.'); }
+  else { budget='No classes marked yet. Budget: up to '+Math.max(0,(s.total-Math.ceil(settings.threshold/100*s.total)))+' misses this semester.'; }
+  $('sjBudget').textContent=budget;
+  const hist=subjectHistory(code); const h=$('sjHistory'); h.innerHTML='';
+  if(!hist.length){ h.innerHTML='<div class="st-empty">Nothing marked yet.</div>'; }
+  else hist.forEach(e=>{
+    const cls=e.src==='leave'?'leave':e.status;
+    const label=e.src==='leave'?'away':e.status;
+    const dt=new Date(e.iso+'T12:00').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
+    const row=document.createElement('div'); row.className='sj-hrow';
+    row.innerHTML='<span class="hdot '+cls+'"></span><span class="sj-hdate">'+dt+'</span><span class="sj-hstat">'+label+'</span>';
+    h.appendChild(row);
+  });
+  $('subjBack').classList.add('open');
+}
+$('closeSubj').addEventListener('click',()=>$('subjBack').classList.remove('open'));
+$('subjBack').addEventListener('click',e=>{ if(e.target===$('subjBack')) $('subjBack').classList.remove('open'); });
 
 /* ---- vertical timeline — browsable by day (edit past/future attendance) ---- */
 const TL_H=900; // ~2px per minute so even a 10-min break is readable
@@ -1025,10 +1141,12 @@ $('detailBack').addEventListener('click',e=>{ if(e.target===$('detailBack')) clo
 /* ---- status dashboard ---- */
 function renderStatus(){
   const r=statsReport();
-  const pct = r.totalHeld? Math.round(r.totalPresent/r.totalHeld*100) : null;
-  $('stOverall').textContent = pct!==null? pct+'%' : '—';
-  $('stOverall').className='st-val'+(pct!==null?(pct>=settings.threshold?' ok':' bad'):'');
-  $('stOverallSub').textContent = r.totalHeld? (r.totalPresent+'/'+r.totalHeld+' attended') : 'no data yet';
+  // per-subject target: the binding number is the LOWEST subject %, not a combined average
+  const withData=SUBJECT_CODES.map(c=>{ const o=r.bySubject[c]; const held=o.present+o.absent; return {c, held, pct: held? o.present/held*100 : null }; }).filter(x=>x.held>0);
+  const low = withData.length? withData.slice().sort((a,b)=>a.pct-b.pct)[0] : null;
+  $('stOverall').textContent = low? Math.round(low.pct)+'%' : '—';
+  $('stOverall').className='st-val'+(low?(low.pct>=settings.threshold?' ok':' bad'):'');
+  $('stOverallSub').textContent = low? (SUBJECTS[low.c].short+' · lowest') : 'no data yet';
   const subj=SUBJECT_CODES.map(c=>({c,absent:r.bySubject[c].absent})).sort((a,b)=>b.absent-a.absent);
   const worst=subj[0];
   if(worst && worst.absent>0){ $('stWorst').textContent=SUBJECTS[worst.c].short; $('stWorstSub').textContent=worst.absent+' missed'; }
