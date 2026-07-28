@@ -171,6 +171,14 @@
   .blk .bs{font-size:11px; color:var(--muted); margin-top:1px;}
   .blk.class{justify-content:flex-start; background:var(--accent-900); border-color:var(--accent-800);}
   .blk.class.now{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent), 0 6px 18px rgba(0,0,0,.4);}
+  /* marked-attendance highlight on the timeline block */
+  .blk.class.att-present{border-color:var(--green); background:color-mix(in srgb,var(--green) 15%, var(--accent-900));}
+  .blk.class.att-absent{border-color:var(--red); background:color-mix(in srgb,var(--red) 16%, var(--surface));}
+  .blk.class.att-cancelled{border-color:var(--neutral-800); background:var(--neutral-900);}
+  .blk.class.att-cancelled .bt{text-decoration:line-through; color:var(--muted);}
+  .blk.class.att-leave{border-color:var(--amber); background:color-mix(in srgb,var(--amber) 15%, var(--surface));}
+  /* when the marked block is also the current class, keep an elevation shadow but let the status border show */
+  .blk.class.att-present.now,.blk.class.att-absent.now,.blk.class.att-cancelled.now,.blk.class.att-leave.now{box-shadow:0 6px 18px rgba(0,0,0,.4);}
   .blk.break,.blk.lunch,.blk.free{align-items:center; padding:2px 11px;}
   .blk.break{background:var(--neutral-900); border-color:var(--divider);}
   .blk.break .bt{color:var(--dim); font-weight:600; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase;}
@@ -200,6 +208,9 @@
   .weeknow{position:absolute; top:0; bottom:0; width:2px; background:var(--red); z-index:5; pointer-events:none; box-shadow:0 0 8px rgba(255,77,77,.6);}
   .weeknow::before{content:"now"; position:absolute; top:2px; left:50%; transform:translateX(-50%); font-size:9px; font-weight:700; color:#fff; background:var(--red); padding:1px 4px; border-radius:4px;}
   .weekhint{font-size:11.5px; color:var(--dim); margin:8px 2px 0; text-align:center;}
+  .legend{display:flex; flex-wrap:wrap; gap:10px 14px; justify-content:center; margin:10px 2px 2px; font-size:11.5px; color:var(--muted);}
+  .legend .lg-item{display:inline-flex; align-items:center; gap:6px;}
+  .legend .att-dot{position:static; display:inline-block; width:9px; height:9px; border-radius:50%; top:auto; right:auto; flex:none;}
 
   /* ---- original ---- */
   .orig-tools{display:flex; gap:8px; margin-bottom:10px;}
@@ -246,6 +257,7 @@
   .chip-t:active{transform:scale(.96);}
   .chip-t.on{background:var(--accent); border-color:var(--accent); color:var(--accent-ink);}
   .chip-del{width:22px; height:22px; border-radius:6px; border:1px solid var(--divider); background:var(--surface-2); color:var(--red-dim); font-size:13px; line-height:1; flex:none;}
+  .chip-edit{width:22px; height:22px; border-radius:6px; border:1px solid var(--divider); background:var(--surface-2); color:var(--accent-lt); font-size:12px; line-height:1; flex:none;}
   .tag-manage-row{display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--divider); font-size:13px;}
   .tag-manage-row .tnm{flex:1;}
   .tag-add{display:flex; gap:8px; margin-top:10px;}
@@ -338,14 +350,22 @@
         <button class="tl-today" id="tlToday" style="display:none">Today</button>
         <input type="date" id="tlDateInput" aria-hidden="true" style="position:absolute; width:1px; height:1px; opacity:0; pointer-events:none;">
       </div>
+      <div class="legend" id="tlLegend"></div>
       <div class="tl"><div class="tl-gutter" id="tlGutter"></div><div class="tl-inner" id="tlInner"></div></div>
     </div>
   </section>
 
   <!-- WEEK -->
   <section class="view" id="view-week">
+    <div class="tl-nav">
+      <button class="tl-arrow" id="weekPrev" aria-label="Previous week">‹</button>
+      <button class="tl-datebtn" id="wkLabel">—</button>
+      <button class="tl-arrow" id="weekNext" aria-label="Next week">›</button>
+      <button class="tl-today" id="weekToday" style="display:none">This week</button>
+    </div>
     <div class="weekwrap" id="weekWrap"><div class="grid" id="weekGrid"></div><div class="weeknow" id="weekNow" style="display:none"></div></div>
-    <div class="weekhint">Tap a class to mark attendance for this week · scroll sideways to see the full day</div>
+    <div class="weekhint">Tap a class to cycle Present → Absent → Cancelled → clear · ◀ ▶ change week · scroll sideways for the full day</div>
+    <div class="legend" id="weekLegend"></div>
   </section>
 
   <!-- ORIGINAL -->
@@ -441,6 +461,7 @@
       <input class="full" type="text" id="lvLabel" placeholder="Reason / label (e.g. Internship)" maxlength="40">
       <select class="full" id="lvTag"></select>
       <button class="btn accent full" id="addLeaveBtn" style="justify-content:center">Add away period</button>
+      <button class="btn full" id="lvCancelBtn" style="justify-content:center; display:none">Cancel edit</button>
     </div>
 
     <div id="leaveList" style="margin-top:14px"></div>
@@ -474,7 +495,7 @@
     <div class="st-sec">Missed by subject</div>
     <div id="stSubjects"></div>
 
-    <div class="st-sec">Why I miss · reasons</div>
+    <div class="st-sec">Reasons you missed class</div>
     <div id="reasonsList"></div>
   </div>
 </div>
@@ -566,9 +587,9 @@ function niceDur(mins){ mins=Math.max(0,Math.round(mins)); if(mins<60) return mi
 const DAYFULL={MON:'Monday',TUE:'Tuesday',WED:'Wednesday',THU:'Thursday',FRI:'Friday'};
 
 /* date of a given weekday in the current week (for marking from Week view) */
-function dateForWeekday(dayKey){
+function dateForWeekday(dayKey, weekOffset){
   const d=now(); const g=d.getDay(); const target=DAYS.indexOf(dayKey)+1; // 1..5
-  const diff=target-(g===0?7:g); const nd=new Date(d); nd.setDate(d.getDate()+diff); return nd;
+  const diff=target-(g===0?7:g); const nd=new Date(d); nd.setDate(d.getDate()+diff+7*(weekOffset||0)); return nd;
 }
 /* iterate every calendar day in an inclusive ISO range; noon avoids DST/TZ off-by-one */
 function eachDateInRange(startIso, endIso, fn){
@@ -867,7 +888,8 @@ function renderTimeline(st){
       const sub=SUBJECTS[s.code];
       el.innerHTML='<div class="bt">'+s.code+' · '+sub.short+'</div><div class="bs">'+clock(s.startMin)+'–'+clock(s.endMin)+(sub.room!=='—'?(' · '+sub.room):'')+'</div>';
       const mk=effState(s.id, date);
-      if(mk){ const src=markSource(s.id, date); const dt=document.createElement('span'); dt.className='att-dot '+(src==='leave'?'leave':mk); el.appendChild(dt); }
+      if(mk){ const cls=markSource(s.id, date)==='leave'?'leave':mk; el.classList.add('att-'+cls);
+        const dt=document.createElement('span'); dt.className='att-dot '+cls; el.appendChild(dt); }
       el.style.cursor='pointer';
       el.addEventListener('click',()=>openDetail(s.id, new Date(date)));
     } else {
@@ -981,7 +1003,7 @@ $('dtBtns').addEventListener('click',e=>{
   setMark(detailTarget.sessionId, detailTarget.date, b.dataset.k);
   const cur=markStateFor(detailTarget.sessionId, detailTarget.date);
   toast(cur?('Marked '+cur):'Cleared');
-  renderDetailMarks(); renderNow();
+  renderDetailMarks(); refreshViews();
 });
 $('dtTags').addEventListener('click',e=>{
   const c=e.target.closest('.chip-t'); if(!c||!detailTarget) return;
@@ -1048,16 +1070,35 @@ $('tlToday').addEventListener('click',()=>{ tlView=null; renderNow(); });
 $('tlDateBtn').addEventListener('click',()=>{ const inp=$('tlDateInput'); inp.value=isoDate(currentTLDate()); if(inp.showPicker){ try{ inp.showPicker(); }catch(e){ inp.click(); } } else inp.click(); });
 $('tlDateInput').addEventListener('change',e=>{ if(e.target.value){ tlView=e.target.value; renderNow(); } });
 
+/* ---- week navigation (browse other weeks) ---- */
+$('weekPrev').addEventListener('click',()=>{ weekOffset--; renderWeek(); });
+$('weekNext').addEventListener('click',()=>{ weekOffset++; renderWeek(); });
+$('weekToday').addEventListener('click',()=>{ weekOffset=0; renderWeek(); });
+
+/* ---- attendance color legend ---- */
+const LEGEND=[['present','Present'],['absent','Absent'],['cancelled','Cancelled'],['leave','Away']];
+function renderLegend(){
+  const html=LEGEND.map(([k,lbl])=>'<span class="lg-item"><span class="att-dot '+k+'"></span>'+lbl+'</span>').join('');
+  document.querySelectorAll('.legend').forEach(el=>{ el.innerHTML=html; });
+}
+
 /* ============================================================
    7. RENDER — WEEK grid
    ============================================================ */
 const SLOT_LABELS=['9:00','9:50','10:40','10:50','11:40','12:30','1:00','1:50','2:40','2:50','3:40'];
 const MIN_WIDTHS=[50,50,10,50,50,30,50,50,10,50,50];
+let weekOffset=0; // 0 = current week; negative = past, positive = future
 function renderWeek(){
   const grid=$('weekGrid');
   grid.style.gridTemplateColumns='64px '+MIN_WIDTHS.map(w=>w+'fr').join(' ');
   grid.innerHTML='';
-  const todayKey=dayKeyOf(now());
+  const isThisWeek = weekOffset===0;
+  const todayKey = isThisWeek? dayKeyOf(now()) : null;
+  // week label + reset button
+  const mon=dateForWeekday('MON',weekOffset), fri=dateForWeekday('FRI',weekOffset);
+  const fmt=d=>d.toLocaleDateString(undefined,{day:'numeric',month:'short'});
+  $('wkLabel').innerHTML=(isThisWeek?'This week · ':'')+fmt(mon)+' – '+fmt(fri);
+  $('weekToday').style.display=isThisWeek?'none':'inline-flex';
   // header row: corner + slot start times
   grid.appendChild(cell('g-cell gh corner',''));
   SLOT_LABELS.forEach(lb=>grid.appendChild(cell('g-cell gh',lb)));
@@ -1074,11 +1115,11 @@ function renderWeek(){
         const s=SUBJECTS[code];
         c=cell('g-cell g-class','');
         c.innerHTML='<div class="c-top">'+code+'</div><div class="c-room">'+s.short+'</div>';
-        const wDate=dateForWeekday(day);
+        const wDate=dateForWeekday(day, weekOffset);
         const mk=effState(sid, wDate);
         if(mk) c.classList.add('marked-'+(markSource(sid,wDate)==='leave'?'leave':mk));
         c.dataset.sid=sid; c.dataset.day=day; c.dataset.code=code;
-        c.addEventListener('click',()=>cycleMark(day,sid,code,c));
+        c.addEventListener('click',()=>cycleMark(sid, day));
       } else {
         const map={break:'Break',lunch:'Lunch',free:''};
         c=cell('g-cell g-'+type, map[type]);
@@ -1091,20 +1132,19 @@ function renderWeek(){
   positionWeekNow();
 }
 function cell(cls,txt){ const d=document.createElement('div'); d.className=cls; if(txt) d.textContent=txt; return d; }
-function cycleMark(day,sid,code,el){
+/* quick tap-to-cycle marking in the Week grid: none → present → absent → cancelled → clear */
+function cycleMark(sid, day){
   const order=[null,'present','absent','cancelled'];
-  const date=dateForWeekday(day);
-  const cur=markStateFor(sid,date);
+  const date=dateForWeekday(day, weekOffset);
+  const cur=markStateFor(sid, date);            // explicit only
   const nextVal=order[(order.indexOf(cur)+1)%order.length];
-  setMark(sid,date,nextVal);
-  ['present','absent','cancelled'].forEach(k=>el.classList.remove('marked-'+k));
-  if(nextVal) el.classList.add('marked-'+nextVal);
+  setMark(sid, date, nextVal);
   toast(nextVal? ('Marked '+nextVal) : 'Cleared');
-  if($('view-now').classList.contains('active')) renderAttendance();
+  renderWeek();                                  // re-render so effState/leave colors stay correct
 }
 function positionWeekNow(){
   const line=$('weekNow'); const st=status();
-  if(!st.dayKey || st.nm<0 || st.nm>450){ line.style.display='none'; return; }
+  if(weekOffset!==0 || !st.dayKey || st.nm<0 || st.nm>450){ line.style.display='none'; return; }
   const grid=$('weekGrid'); const gutter=64;
   const totalW=grid.scrollWidth - gutter; // time area width
   const x = gutter + (st.nm/450)*totalW;
@@ -1192,11 +1232,18 @@ $('openSetup').addEventListener('click',openSetup);
 $('closeSetup').addEventListener('click',()=>{ commitSetup(); $('setupBack').classList.remove('open'); });
 $('setupBack').addEventListener('click',e=>{ if(e.target===$('setupBack')){ commitSetup(); $('setupBack').classList.remove('open'); } });
 
-/* ---- away periods (F5) ---- */
+/* ---- away periods (F5) — add / edit / delete ---- */
+let editingLeaveId=null;
 function fmtLeaveDate(iso){ return new Date(iso+'T12:00').toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}); }
+function resetLeaveForm(){
+  editingLeaveId=null;
+  $('lvLabel').value=''; $('lvStart').value=''; $('lvEnd').value=''; $('lvTag').value='';
+  $('addLeaveBtn').textContent='Add away period';
+  $('lvCancelBtn').style.display='none';
+}
 function openLeaves(){
   const tagSel=$('lvTag'); tagSel.innerHTML='<option value="">No tag</option>'+tagDefs.map(t=>'<option value="'+t.id+'">'+t.name+'</option>').join('');
-  renderLeaveList(); $('leaveBack').classList.add('open');
+  resetLeaveForm(); renderLeaveList(); $('leaveBack').classList.add('open');
 }
 function renderLeaveList(){
   const list=$('leaveList'); list.innerHTML='';
@@ -1205,30 +1252,47 @@ function renderLeaveList(){
     const row=document.createElement('div'); row.className='leave-row';
     const sub=[L.label||'', L.tag?('#'+tagName(L.tag)):''].filter(Boolean).join(' · ');
     row.innerHTML='<div class="lv-main"><div class="lv-dates">'+fmtLeaveDate(L.start)+' → '+fmtLeaveDate(L.end)+'</div>'+(sub?('<div class="lv-sub">'+sub+'</div>'):'')+'</div>';
+    const edit=document.createElement('button'); edit.className='chip-edit'; edit.textContent='✎'; edit.title='Edit';
+    edit.addEventListener('click',()=>editLeave(L.id));
     const del=document.createElement('button'); del.className='chip-del'; del.textContent='✕'; del.title='Remove';
     del.addEventListener('click',()=>{ removeLeave(L.id); });
-    row.appendChild(del); list.appendChild(row);
+    row.appendChild(edit); row.appendChild(del); list.appendChild(row);
   });
 }
-function addLeave(start,end,label,tag){
+function editLeave(id){
+  const L=leaves.find(x=>x.id===id); if(!L) return;
+  editingLeaveId=id;
+  $('lvStart').value=L.start; $('lvEnd').value=L.end; $('lvLabel').value=L.label||''; $('lvTag').value=L.tag||'';
+  $('addLeaveBtn').textContent='Save changes'; $('lvCancelBtn').style.display='flex';
+}
+function commitLeave(){
+  const start=$('lvStart').value, end=$('lvEnd').value, label=$('lvLabel').value, tag=$('lvTag').value;
   if(!start||!end){ toast('Pick both dates'); return; }
   if(start>end){ toast('Start must be before end'); return; }
-  leaves.push({ id:'lv'+Date.now().toString(36), start, end, label:(label||'').trim(), tag:tag||'' });
-  save(); renderLeaveList(); $('leaveCount').textContent=leaves.length; refreshViews();
-  toast('Away period added');
+  if(editingLeaveId){
+    const L=leaves.find(x=>x.id===editingLeaveId);
+    if(L){ L.start=start; L.end=end; L.label=(label||'').trim(); L.tag=tag||''; }
+    toast('Away period updated');
+  } else {
+    leaves.push({ id:'lv'+Date.now().toString(36), start, end, label:(label||'').trim(), tag:tag||'' });
+    toast('Away period added');
+  }
+  save(); resetLeaveForm(); renderLeaveList(); $('leaveCount').textContent=leaves.length; refreshViews();
 }
-function removeLeave(id){ leaves=leaves.filter(L=>L.id!==id); save(); renderLeaveList(); $('leaveCount').textContent=leaves.length; refreshViews(); }
+function removeLeave(id){
+  leaves=leaves.filter(L=>L.id!==id);
+  if(editingLeaveId===id) resetLeaveForm();
+  save(); renderLeaveList(); $('leaveCount').textContent=leaves.length; refreshViews();
+}
 function refreshViews(){
   if($('view-now').classList.contains('active')) renderNow();
   if($('view-week').classList.contains('active')) renderWeek();
 }
 $('openLeaves').addEventListener('click',openLeaves);
-$('closeLeaves').addEventListener('click',()=>$('leaveBack').classList.remove('open'));
-$('leaveBack').addEventListener('click',e=>{ if(e.target===$('leaveBack')) $('leaveBack').classList.remove('open'); });
-$('addLeaveBtn').addEventListener('click',()=>{
-  addLeave($('lvStart').value, $('lvEnd').value, $('lvLabel').value, $('lvTag').value);
-  $('lvLabel').value=''; $('lvStart').value=''; $('lvEnd').value=''; $('lvTag').value='';
-});
+$('closeLeaves').addEventListener('click',()=>{ resetLeaveForm(); $('leaveBack').classList.remove('open'); });
+$('leaveBack').addEventListener('click',e=>{ if(e.target===$('leaveBack')){ resetLeaveForm(); $('leaveBack').classList.remove('open'); } });
+$('addLeaveBtn').addEventListener('click',commitLeave);
+$('lvCancelBtn').addEventListener('click',resetLeaveForm);
 
 $('exportBtn').addEventListener('click',()=>{
   const blob=new Blob([JSON.stringify({attendance,settings,leaves,tagDefs,sessionTags,exported:new Date().toISOString()},null,2)],{type:'application/json'});
@@ -1254,6 +1318,7 @@ function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('sho
    10. TICK + boot
    ============================================================ */
 function tick(){ if($('view-now').classList.contains('active')) renderNow(); if($('view-week').classList.contains('active')) positionWeekNow(); }
+renderLegend();
 renderNow();
 setInterval(tick,15000);
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) tick(); });
